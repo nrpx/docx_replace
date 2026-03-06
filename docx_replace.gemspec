@@ -1,24 +1,28 @@
-# -*- encoding: utf-8 -*-
-lib = File.expand_path('../lib', __FILE__)
-$LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
-require 'docx_replace/version'
+# frozen_string_literal: true
 
-Gem::Specification.new do |gem|
-  gem.name          = "docx_replace"
-  gem.version       = DocxReplace::VERSION
-  gem.authors       = ["Adam Albrecht"]
-  gem.email         = ["adam.albrecht@gmail.com"]
-  gem.description   = %q{Find and replace variables inside a Microsoft Word (.docx) template}
-  gem.summary       = %q{Find and replace variables inside a Microsoft Word (.docx) template}
-  gem.homepage      = "https://github.com/adamalbrecht/docx_replace"
-  gem.license       = "MIT"
-  gem.required_ruby_version = '>= 3.2.0'
+require_relative 'lib/docx_replace/version'
 
-  gem.files         = `git ls-files`.split($/)
-  gem.executables   = gem.files.grep(%r{^bin/}).map{ |f| File.basename(f) }
-  gem.test_files    = gem.files.grep(%r{^(test|spec|features)/})
-  gem.require_paths = ["lib"]
-  gem.add_runtime_dependency 'rubyzip', '>= 1.2.1', '< 3.0'
-  gem.add_development_dependency "rake"
-  gem.add_development_dependency "rspec"
+Gem::Specification.new do |spec|
+  spec.name = 'docx_replace'
+  spec.version = DocxReplace::VERSION
+  spec.authors = ['Adam Albrecht']
+  spec.email = ['adam.albrecht@gmail.com']
+
+  spec.summary = 'Find and replace variables inside a Microsoft Word (.docx) template'
+  spec.description = 'Find and replace variables inside a Microsoft Word (.docx) template'
+  spec.homepage = 'https://github.com/adamalbrecht/docx_replace'
+  spec.license = 'MIT'
+  spec.required_ruby_version = '3.3.0'
+
+  spec.metadata['rubygems_mfa_required'] = 'true'
+
+  spec.files = Dir.chdir(__dir__) do
+    `git ls-files -z`.split("\x0")
+  end
+  spec.bindir = 'exe'
+  spec.executables = spec.files.grep(%r{\Aexe/}).map { |file| File.basename(file) }
+  spec.require_paths = ['lib']
+
+  spec.add_dependency 'rubyzip', '>= 1.2.1', '< 3.0'
+  spec.add_dependency 'zeitwerk', '~> 2.6'
 end

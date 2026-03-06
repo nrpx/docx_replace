@@ -1,3 +1,12 @@
+# frozen_string_literal: true
+
+require 'simplecov'
+
+SimpleCov.start do
+  minimum_coverage 90
+  add_filter '/spec/'
+end
+
 RSpec.configure do |config|
   config.run_all_when_everything_filtered = true
   config.filter_run :focus
