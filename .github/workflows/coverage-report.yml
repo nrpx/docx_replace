@@ -1,0 +1,151 @@
+name: Coverage Report
+
+on:
+  workflow_run:
+    workflows:
+      - CI Pipeline
+    branches:
+      - master
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: coverage-report-${{ github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve PR context
+        id: pr_context
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prs = context.payload.workflow_run.pull_requests || [];
+            const prNumber = prs.length > 0 ? prs[0].number : null;
+            let draft = false;
+
+            if (prNumber) {
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber
+              });
+              draft = pr.draft;
+            }
+
+            core.setOutput('pr_number', prNumber ? String(prNumber) : '');
+            core.setOutput('is_draft', String(draft));
+
+      - name: Check out code
+        if: steps.pr_context.outputs.pr_number != '' && steps.pr_context.outputs.is_draft == 'false'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up Ruby
+        if: steps.pr_context.outputs.pr_number != '' && steps.pr_context.outputs.is_draft == 'false'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Run RSpec with coverage
+        if: steps.pr_context.outputs.pr_number != '' && steps.pr_context.outputs.is_draft == 'false'
+        run: bundle exec rspec
+
+      - name: Extract coverage metrics
+        if: always() && steps.pr_context.outputs.pr_number != '' && steps.pr_context.outputs.is_draft == 'false'
+        id: coverage
+        run: |
+          ruby <<'RUBY' >> "$GITHUB_OUTPUT"
+          require 'json'
+
+          path = 'coverage/.last_run.json'
+          unless File.exist?(path)
+            warn 'Coverage file coverage/.last_run.json not found.'
+            exit(1)
+          end
+
+          payload = JSON.parse(File.read(path))
+          line = payload.fetch('result', {}).fetch('line', {})
+
+          covered_percent = line.fetch('covered_percent', 0.0).to_f.round(2)
+          covered_lines = line.fetch('covered_lines', 0).to_i
+          total_lines = line.fetch('total_lines', 0).to_i
+          missed_lines = total_lines - covered_lines
+
+          puts "covered_percent=#{covered_percent}"
+          puts "covered_lines=#{covered_lines}"
+          puts "total_lines=#{total_lines}"
+          puts "missed_lines=#{missed_lines}"
+          RUBY
+
+      - name: Upload coverage artifact
+        if: always() && steps.pr_context.outputs.pr_number != '' && steps.pr_context.outputs.is_draft == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html-${{ github.run_id }}
+          path: coverage/
+          if-no-files-found: error
+
+      - name: Comment coverage in PR
+        if: always() && steps.pr_context.outputs.pr_number != '' && steps.pr_context.outputs.is_draft == 'false'
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
+          COVERED_PERCENT: ${{ steps.coverage.outputs.covered_percent }}
+          COVERED_LINES: ${{ steps.coverage.outputs.covered_lines }}
+          TOTAL_LINES: ${{ steps.coverage.outputs.total_lines }}
+          MISSED_LINES: ${{ steps.coverage.outputs.missed_lines }}
+        with:
+          script: |
+            const marker = '<!-- coverage-report -->';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const prNumber = Number(process.env.PR_NUMBER);
+
+            const body = [
+              marker,
+              '## Test Coverage Report',
+              '',
+              '| Metric | Value |',
+              '| --- | ---: |',
+              `| Line Coverage | **${process.env.COVERED_PERCENT}%** |`,
+              `| Covered Lines | ${process.env.COVERED_LINES} |`,
+              `| Missed Lines | ${process.env.MISSED_LINES} |`,
+              `| Total Lines | ${process.env.TOTAL_LINES} |`,
+              '',
+              `Coverage workflow run: [view details](${runUrl})`
+            ].join('\n');
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100
+            });
+
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body
+              });
+            }
